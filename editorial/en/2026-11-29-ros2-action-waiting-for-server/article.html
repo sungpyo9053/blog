@@ -1,19 +1,21 @@
+<p>When <code>ros2 action send_goal</code> prints the waiting line below and nothing after it, the client can't see a server with that exact name, type and ROS_DOMAIN_ID, so copy the name and type from <code>ros2 action list -t</code> and add <code>--timeout</code>. I ran every case in this post on 2026-11-02 in the official <code>ros:humble-ros-base</code>, <code>ros:jazzy-ros-base</code> and <code>ros:lyrical-ros-base</code> images, one distro at a time.</p>
+
 <pre><code>$ ros2 action send_goal /fibonacci example_interfaces/action/Fibonacci "{order: 5}"
 Waiting for an action server to become available...</code></pre>
 
-<p>In Python the same problem shows up as <code>ActionClient.wait_for_server()</code> returning <code>False</code>, or as a goal or result future that never completes.</p>
+<p>The CLI prints this line every time, even when the server is up, so it only means something when nothing follows it. By default the client then waits forever. I stopped it after 60 seconds and it was still waiting. In Python the same problem shows up as <code>ActionClient.wait_for_server()</code> returning <code>False</code>, or as a goal or result future that never completes.</p>
 
-<p>Short answer: <code>ros2 action send_goal</code> prints this line every time, even when the server is up. It only means something when nothing follows it. Then the client can't see a server with that exact name, type and ROS_DOMAIN_ID, and by default it waits forever. I stopped it after 60 seconds and it was still waiting. Check what the graph has, then copy the name and type from it:</p>
+<p>Check what the graph has, then copy the name and type from it:</p>
 
 <pre><code>ros2 action list -t
 ros2 action info /fibonacci -t
 ros2 action send_goal /fibonacci example_interfaces/action/Fibonacci "{order: 5}" --timeout 10</code></pre>
 
-<p><code>--timeout</code> was in <code>ros2 action send_goal</code> on Humble, Jazzy and Lyrical in the images I tested. It turns an endless wait into <code>Action server is not available after waiting 3 seconds.</code> or <code>Timed out waiting for result after 5 seconds.</code> The exit code was 0 in both cases, so scripts have to read the text. In rclpy, spin the node while you wait, and don't block inside a callback on a single-threaded executor. That deadlocked every time.</p>
+<p><code>--timeout N</code> (short form <code>-t N</code>) was in <code>ros2 action send_goal</code> on Humble, Jazzy and Lyrical in the images I tested. It turns an endless wait into <code>Action server is not available after waiting 3 seconds.</code> or <code>Timed out waiting for result after 5 seconds.</code> The exit code was 0 in both cases, so scripts have to read the text. In rclpy, spin the node while you wait, and don't block inside a callback on a single-threaded executor. That deadlocked every time.</p>
 
-<h2>Find your cause</h2>
+<h2>Match what send_goal printed to a cause</h2>
 
-<p>Every row behaved the same on Humble, Jazzy and Lyrical unless the Version notes say otherwise. "Hangs" means the command was still waiting when I killed it.</p>
+<p>Every row behaved the same on Humble, Jazzy and Lyrical unless the distro differences section says otherwise. "Hangs" means the command was still waiting when I killed it.</p>
 
 <table>
 <thead><tr><th>Cause</th><th>What send_goal printed</th><th>What the graph showed</th></tr></thead>
@@ -33,7 +35,7 @@ ros2 action send_goal /fibonacci example_interfaces/action/Fibonacci "{order: 5}
 
 <p>The "never spins" row is the one that confuses people. Discovery is done by the middleware, so the server looks healthy in every CLI tool, but nobody answers the goal request. If <code>ros2 action info</code> shows your server and the client still stalls after <code>Sending goal:</code>, look at the server's executor.</p>
 
-<h2>What I ran</h2>
+<h2>Test setup: three ros-base images and a Fibonacci server</h2>
 
 <p>On 2026-11-02 I used the official <code>ros:humble-ros-base</code>, <code>ros:jazzy-ros-base</code> and <code>ros:lyrical-ros-base</code> images on a 2 vCPU Linux host, one distro at a time. None of the three ros-base images ships <code>example_interfaces</code>. The only action type in them was <code>tf2_msgs/action/LookupTransform</code>, so the script installs <code>ros-&lt;distro&gt;-example-interfaces</code> first. Before that install, <code>send_goal</code> with <code>example_interfaces/action/Fibonacci</code> printed <code>The passed action type is invalid</code>.</p>
 
@@ -47,21 +49,23 @@ ros2 action send_goal /fibonacci example_interfaces/action/Fibonacci "{order: 5}
 
 <p>The waiting line isn't an error in itself. Against a server that was already running, the CLI still printed it once and then <code>Goal accepted</code> 0.57 to 1.05 s after the command started.</p>
 
-<h2>Name, namespace and remapping</h2>
+<h2>Hangs from a wrong name, namespace or remap</h2>
 
 <p>Action names follow the same rules as topics. A server created with the relative name <code>fibonacci</code> in a node under <code>/robot1</code> became <code>/robot1/fibonacci</code>. <code>send_goal /fibonacci</code> hung, and <code>send_goal /robot1/fibonacci</code> succeeded. An rclpy client in the same namespace found it with the relative name <code>fibonacci</code> (<code>True</code> after 0.00 to 2.50 s). The same client with the absolute name <code>/fibonacci</code> returned <code>False</code> after its 3 s timeout.</p>
 
 <p>Remapping is where the distros differed. With the server started as <code>--ros-args -r fibonacci:=fib2</code>, Humble ignored the rule. The action stayed at <code>/fibonacci</code> and the goal succeeded. On Jazzy the list showed <code>/fib2</code>, and <code>/fibonacci</code> hung. On Lyrical <code>/fibonacci</code> also hung. If a launch file remaps an rclpy action server, check <code>ros2 action list</code> on the distro you actually run.</p>
 
-<h2>The type has to match exactly</h2>
+<h2>"The passed action type is invalid" vs. a silent type mismatch</h2>
 
 <p>The CLI resolves the type locally before it waits. If the type can't be imported (a typo like <code>Fibonaci</code>, or a package that isn't installed or sourced in that shell), you get <code>The passed action type is invalid</code> right away. The type <code>example_interfaces/Fibonacci</code>, without <code>/action/</code>, was accepted and worked.</p>
 
 <p>A type that exists but isn't the server's type is worse. With the server on <code>example_interfaces/action/Fibonacci</code> and the CLI sending <code>tf2_msgs/action/LookupTransform</code> to the same name, the CLI printed the waiting line and hung. There's no "type mismatch" message. <code>ros2 action list -t</code> shows the real type in brackets, so compare it with what you typed.</p>
 
-<h2>ROS_DOMAIN_ID, in one container or two</h2>
+<h2>Different ROS_DOMAIN_ID, in one container or two</h2>
 
 <p>A server on <code>ROS_DOMAIN_ID=7</code> and a client on the default domain don't see each other. <code>ros2 action list -t</code> was empty and <code>send_goal</code> hung. That was true in one container and with two containers on the default bridge network. Setting <code>ROS_DOMAIN_ID=7</code> in the client container fixed it, and the goal finished in 1.02 to 1.87 s including startup. Check <code>printenv ROS_DOMAIN_ID</code> in both containers, along with their compose files and entrypoints.</p>
+
+<p>How far discovery reaches beyond one machine is measured in <a href="https://huntlab.app/en/ros2-nodes-cant-see-each-other-ros-automatic-discovery-range/">ROS 2 nodes can&#39;t see each other? ROS_AUTOMATIC_DISCOVERY_RANGE</a>. If the server shows up in <code>ros2 action list</code> from a container on <code>--net=host</code> but nothing arrives, see <a href="https://huntlab.app/en/ros2-docker-topic-list-works-echo-nothing-fast-dds-shared-memory/">topic list works but echo prints nothing in Docker (Fast DDS shared memory)</a>.</p>
 
 <h2>Discovery delay: starting both at once</h2>
 
@@ -101,7 +105,7 @@ ros2 action send_goal /fibonacci example_interfaces/action/Fibonacci "{order: 5}
 
 <p><strong>Server stopped with SIGTERM mid-goal:</strong> <code>server_is_ready()</code> turned <code>False</code> about a second after the signal. The result future still never completed. In both cases the client has to notice on its own, with a timeout on the result or a check on <code>server_is_ready()</code>.</p>
 
-<h2>Fix options compared</h2>
+<h2>Which fix solves which hang</h2>
 
 <table>
 <thead><tr><th>Fix</th><th>Solves</th><th>Doesn't solve</th></tr></thead>
@@ -120,7 +124,7 @@ ros2 action send_goal /fibonacci example_interfaces/action/Fibonacci "{order: 5}
 
 <p>Service calls behave much the same way when the response never comes back. The <a href="https://huntlab.app/en/rclpy-asyncio-no-running-event-loop-call-async-hangs/">rclpy asyncio and hung call_async</a> post covers that case.</p>
 
-<h2>Version notes</h2>
+<h2>Where Humble, Jazzy and Lyrical differed</h2>
 
 <p>Most results were identical across Humble, Jazzy and Lyrical. These were the differences:</p>
 
@@ -138,33 +142,9 @@ ros2 action send_goal /fibonacci example_interfaces/action/Fibonacci "{order: 5}
 
 <p>rclcpp action clients and servers, Cyclone DDS or any other RMW, mixed RMWs, hosts on different machines, discovery server or <code>ROS_AUTOMATIC_DISCOVERY_RANGE</code> settings, goals sent through launch files or Nav2, the <code>ros2 action send_goal --stdin</code> option, and Foxy, Iron, Kilted and Rolling.</p>
 
-<h2 id="faq">FAQ</h2>
-
-<h3>Why does ros2 action send_goal hang at "Waiting for an action server to become available..."?</h3>
-<p>The client can't see a server with that exact name and type on its ROS_DOMAIN_ID. By default it waits forever. In my run it was still waiting after 60 seconds. Compare your name and type with <code>ros2 action list -t</code>, and check the domain ID on both sides.</p>
-
-<h3>Does ros2 action send_goal have a timeout?</h3>
-<p>Yes, <code>--timeout N</code> (or <code>-t N</code>) on Humble, Jazzy and Lyrical in my images. It printed <code>Action server is not available after waiting 3 seconds.</code> or <code>Timed out waiting for result after 5 seconds.</code> and exited with code 0, so check the text in scripts.</p>
-
-<h3>Why does my rclpy action client never get the result?</h3>
-<p>Either nothing spins the node, or a callback blocks the executor. A <code>send_goal_async</code> future stayed undone after 5 s without spinning. Blocking inside a callback deadlocked on a <code>SingleThreadedExecutor</code>, and also on a <code>MultiThreadedExecutor</code> with the default callback group. Use <code>add_done_callback</code> chains, or a reentrant or separate callback group.</p>
-
-<h3>What happens to the client if the action server dies mid-goal?</h3>
-<p>Nothing tells it. The CLI waited past 40 s after <code>Goal accepted</code>, and an rclpy result future never completed. <code>server_is_ready()</code> turned <code>False</code> about 1 s after SIGTERM and about 19 s after SIGKILL. Put a timeout on the result.</p>
-
-<h3>What does "The passed action type is invalid" mean?</h3>
-<p>The CLI couldn't import the type you typed. It was misspelled, or its package isn't installed or sourced in that shell. The ros-base images don't include <code>example_interfaces</code>, so the tutorial's Fibonacci type gives this error until you install it.</p>
-
-<script type="application/ld+json">
-{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [
-{"@type": "Question", "name": "Why does ros2 action send_goal hang at Waiting for an action server to become available?", "acceptedAnswer": {"@type": "Answer", "text": "The client can't see a server with that exact name and type on its ROS_DOMAIN_ID. By default it waits forever. In my run it was still waiting after 60 seconds. Compare your name and type with ros2 action list -t, and check the domain ID on both sides."}},
-{"@type": "Question", "name": "Does ros2 action send_goal have a timeout?", "acceptedAnswer": {"@type": "Answer", "text": "Yes, --timeout N (or -t N) on Humble, Jazzy and Lyrical in my images. It printed Action server is not available after waiting 3 seconds. or Timed out waiting for result after 5 seconds. and exited with code 0, so check the text in scripts."}},
-{"@type": "Question", "name": "Why does my rclpy action client never get the result?", "acceptedAnswer": {"@type": "Answer", "text": "Either nothing spins the node, or a callback blocks the executor. A send_goal_async future stayed undone after 5 s without spinning. Blocking inside a callback deadlocked on a SingleThreadedExecutor, and also on a MultiThreadedExecutor with the default callback group. Use add_done_callback chains, or a reentrant or separate callback group."}},
-{"@type": "Question", "name": "What happens to the client if the action server dies mid-goal?", "acceptedAnswer": {"@type": "Answer", "text": "Nothing tells it. The CLI waited past 40 s after Goal accepted, and an rclpy result future never completed. server_is_ready() turned False about 1 s after SIGTERM and about 19 s after SIGKILL. Put a timeout on the result."}},
-{"@type": "Question", "name": "What does The passed action type is invalid mean?", "acceptedAnswer": {"@type": "Answer", "text": "The CLI couldn't import the type you typed. It was misspelled, or its package isn't installed or sourced in that shell. The ros-base images don't include example_interfaces, so the tutorial's Fibonacci type gives this error until you install it."}}
-]}
-</script>
-
 <p>Measured on 2026-11-02 with <code>ros:humble-ros-base</code> (<code>sha256:d9bcf2e6f72d...</code>, rclpy 3.3.22, rclcpp 16.0.21, ros2cli and ros2action 0.18.20, rmw 6.1.4, rmw_fastrtps_cpp 6.2.10), <code>ros:jazzy-ros-base</code> (<code>sha256:8eed0a4669bb...</code>, rclpy 7.1.12, rclcpp 28.1.22, ros2cli 0.32.13, rmw 7.3.4, rmw_fastrtps_cpp 8.4.4) and <code>ros:lyrical-ros-base</code> (<code>sha256:3224ee150cb0...</code>, rclpy 10.0.11, rclcpp 32.0.3, ros2cli 0.40.9, rmw 7.10.2, rmw_fastrtps_cpp 9.4.10), default RMW (Fast DDS), with <code>example_interfaces</code> installed from apt. Full digests are in <code>digests.txt</code>.</p>
 
 <p>Script and raw output: <a href="https://github.com/sungpyo9053/blog/tree/main/editorial/en/2026-11-29-ros2-action-waiting-for-server/evidence">evidence folder</a>. Questions this answers: <a href="https://github.com/ros2/ros2cli/issues/1065">ros2 action send_goal option with timeout</a>, <a href="https://robotics.stackexchange.com/questions/108102">How to wait for an action to be complete inside a callback?</a>, <a href="https://robotics.stackexchange.com/questions/101964">ROS2 action client callbacks not triggered</a>, <a href="https://robotics.stackexchange.com/questions/109589">Nothing happens when running Writing an action server and client (C++)</a>, <a href="https://robotics.stackexchange.com/questions/118097">unable to run ros2 action send-goal</a>.</p>
+
+<p>If <code>send_goal</code> still waits after all of this, run <code>ros2 action list -t</code> in the same terminal and copy the name and type from its output exactly, then compare <code>ROS_DOMAIN_ID</code> on both sides.</p>
+
