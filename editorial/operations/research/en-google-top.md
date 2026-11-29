@@ -211,3 +211,9 @@ Robotics SE API(이동된 질문)와 아카이브 페이지 HTML로 셌다. 아�
   - 해석: **새 글은 구글이 읽어 보지도 않았다(15/19)** → 사유가 "내용·품질"을 가리키지 않는다 → 판결 조건대로 형식 변경 진행하지 않음. 옛 글 21편이 읽힌 뒤 빠진 것은 품질/사이트 단위 평가 쪽이지만 형식 탓인지는 이 자료로 못 가린다. 구글봇 수집 하루 52회(11/22) → 10회(11/27)와 같은 방향(사이트 단위 수집 수요 감소).
 - 조건 ② 안건 5는 첫 문단만(제목 제외)으로 고쳐 다시 낼 때 반영.
 - 조건 ③ #1959 색인·유입(12/13 공개+14일 insp), 실제 구글에서 날짜 달리해 같은 질의 2회(ego 브라우저, 사용자 자리 비움 ≥60초일 때) — 둘 다 나온 뒤에만 재심. 이름은 "비구글 표본 기반 첫 문단 규칙".
+
+## 실제 구글 1회차 (11/29 10:1x, ego 브라우저, 사용자 자리 비움 36분, hl=en&gl=us, 접속은 한국 IP)
+- 11번째 요청에서 구글 '자동 요청' 차단(/sorry/) → 우회하지 않고 멈춤. 완전한 결과는 쿼리 1개뿐.
+- 쿼리1 `ros2 "Waiting for an action server to become available"` 상위 9: docs.ros.org(튜토리얼) · GitHub create3_docs#432 · docs.ros.org · (스레드, 8 comments) · ros2-tutorial.readthedocs.io · get-help.theconstruct.ai · forum.hello-robot.com · GitHub create3_docs 토론 · discourse.ubuntu.com. **ROS Answers/Robotics SE 0, 우리 글 없음(오늘 공개).**
+- 쿼리2 `"std::bad_weak_ptr" shared_from_this ROS 2 node constructor`: 결과 1개(네이버 블로그) — 한국 IP 영향으로 보임, 판단 근거로 안 씀.
+- 해석: WebSearch 표본(Q&A 28/40)과 실제 구글 1쿼리 결과가 다르다 → 판결의 "비구글 표본" 지적이 맞았다. 2회차는 다른 날, 쿼리 사이 간격을 길게(차단 방지), 하루 4개 이하.
