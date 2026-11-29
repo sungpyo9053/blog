@@ -212,7 +212,7 @@ Robotics SE API(이동된 질문)와 아카이브 페이지 HTML로 셌다. 아�
 - 조건 ② 안건 5는 첫 문단만(제목 제외)으로 고쳐 다시 낼 때 반영.
 - 조건 ③ #1959 색인·유입(12/13 공개+14일 insp), 실제 구글에서 날짜 달리해 같은 질의 2회(ego 브라우저, 사용자 자리 비움 ≥60초일 때) — 둘 다 나온 뒤에만 재심. 이름은 "비구글 표본 기반 첫 문단 규칙".
 
-## 실제 구글 1회차 (11/29 10:1x, ego 브라우저, 사용자 자리 비움 36분, hl=en&gl=us, 접속은 한국 IP)
+## 실제 구글 1회차 (11/29 10:0x, ego 브라우저, 사용자 자리 비움 36분, hl=en&gl=us, 접속은 한국 IP)
 - 11번째 요청에서 구글 '자동 요청' 차단(/sorry/) → 우회하지 않고 멈춤. 완전한 결과는 쿼리 1개뿐.
 - 쿼리1 `ros2 "Waiting for an action server to become available"` 상위 9: docs.ros.org(튜토리얼) · GitHub create3_docs#432 · docs.ros.org · (스레드, 8 comments) · ros2-tutorial.readthedocs.io · get-help.theconstruct.ai · forum.hello-robot.com · GitHub create3_docs 토론 · discourse.ubuntu.com. **ROS Answers/Robotics SE 0, 우리 글 없음(오늘 공개).**
 - 쿼리2 `"std::bad_weak_ptr" shared_from_this ROS 2 node constructor`: 결과 1개(네이버 블로그) — 한국 IP 영향으로 보임, 판단 근거로 안 씀.
