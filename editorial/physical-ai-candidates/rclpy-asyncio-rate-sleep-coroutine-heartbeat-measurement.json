@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "candidate_id": "foundation-rclpy-asyncio-rate-sleep-coroutine-heartbeat-measurement",
+  "title": "rclpy를 Python asyncio와 함께 쓸 때 코루틴 안에서 rate.sleep()을 부르면 하트비트 코루틴은 초당 몇 번 돌까: 제어 주기별 예측표를 만들고 Jazzy에서 간격 재기",
+  "slug": "rclpy-asyncio-rate-sleep-coroutine-heartbeat-measurement",
+  "reader_question": "Robotics Stack Exchange의 'How to bridge rclpy with Python's asyncio?'(https://robotics.stackexchange.com/questions/24304/how-to-bridge-rclpy-with-pythons-asyncio, 조회 3,347회)를 좁힌 질문이다. asyncio 이벤트 루프에서 웹소켓 처리나 하트비트 같은 다른 코루틴을 돌리면서, 한 코루틴 안에서 rclpy의 rate.sleep()으로 10 Hz 제어 주기를 맞춰도 될까? 그렇게 하면 다른 코루틴의 실행 간격은 실제로 어떻게 되는지 측정으로 확인하고 싶다.",
+  "target_reader": "rclpy 노드에 asyncio 기반 코드(웹소켓 서버, 비동기 HTTP 클라이언트, 하트비트 등)를 붙이려는 ROS 2 입문 개발자. async/await, node.create_rate(), rclpy.spin()을 써 본 정도를 전제로 한다. executor 내부 구조나 스레드 동기화는 몰라도 된다.",
+  "learning_outcome": "먼저 rclpy Jazzy 소스에서 Rate.sleep()이 await할 수 있는 대기가 아니라는 점을 확인한다. 이 메서드는 threading.Event.wait()로 호출한 스레드를 기다리게 하는 동기 메서드다. 그다음 제어 주기, 작업 시간, 하트비트 주기 세 값을 넣어 예측표를 만든다. 표에는 '루프가 한 주기에 묶이는 시간 = 작업 시간 + 남은 대기 시간'이라는 가정 아래 하트비트의 초당 실행 횟수, 잃는 비율, 최대 간격을 적는다. 마지막으로 Jazzy 컨테이너에서 하트비트 코루틴의 타임스탬프 간격을 기록해 예측표와 비교한다. 이 측정으로 rate.sleep()을 코루틴 안에 둘지 전용 스레드로 옮길지 정한다.",
+  "unique_takeaway": "공식 소스가 직접 보여 주는 것은 네 가지다. Rate.sleep()은 _presleep() 다음에 self._event.wait()를 부른다. 이벤트를 세우는 쪽은 타이머 콜백(self._timer.callback = self._event.set)과 셧다운·destroy뿐이다. Rate에는 async 메서드가 없다. docstring은 SingleThreadedExecutor의 콜백 안에서 부르면 영원히 막힐 수 있다고 경고한다. 그런데 이 동기 대기가 같은 스레드의 asyncio 코루틴을 실제로 얼마나 굶기는지는 공식 출처가 말하지 않는다. 그래서 이 글은 그 부분을 단정하지 않는다. 대신 '대기 중에는 루프가 묶인다'는 가정으로 예측표(10 Hz 제어에서 하트비트 10회/초, 최대 간격 100 ms)를 만들고 Jazzy에서 직접 잰다. 앞서 다룬 rate.sleep 글은 루프 주기와 executor 배치를 다뤘다. 이 글은 같은 스레드의 다른 코루틴이 받는 영향을 예측하고 측정하는 데 초점을 둔다.",
+  "primary_sources": [
+    {
+      "url": "https://raw.githubusercontent.com/ros2/rclpy/jazzy/rclpy/rclpy/timer.py",
+      "publisher": "ROS 2 rclpy (Jazzy source)",
+      "claim_scope": "How rclpy Timer and Rate are implemented in Jazzy (Rate.sleep waits on a timer driven by the node's clock and executor); source code, not a behavior guarantee for other distros",
+      "checked_at": "2026-12-01T02:02:09.840219+09:00"
+    }
+  ],
+  "worked_example": {
+    "path": "editorial/generated-foundations/20261130T170201Z-fb519997ab-rclpy-asyncio-rate-sleep-coroutine-heartbeat-measurement/example.py",
+    "sha256": "d18ea7e686790873e020120064e73ca7edbcced2444431146fd23ee9e296209b",
+    "public_url": "https://github.com/sungpyo9053/blog/blob/46905f166a92f22481561c81f3654dbb4a6d5efa/editorial/generated-foundations/20261130T170201Z-fb519997ab-rclpy-asyncio-rate-sleep-coroutine-heartbeat-measurement/example.py"
+  },
+  "verification": {
+    "path": "editorial/generated-foundations/20261130T170201Z-fb519997ab-rclpy-asyncio-rate-sleep-coroutine-heartbeat-measurement/verification.json",
+    "sha256": "259fada6f7085821d820d86a0be2bdcf7b6cd1a513b752ad5ec6e756519c3840",
+    "public_url": "https://github.com/sungpyo9053/blog/blob/46905f166a92f22481561c81f3654dbb4a6d5efa/editorial/generated-foundations/20261130T170201Z-fb519997ab-rclpy-asyncio-rate-sleep-coroutine-heartbeat-measurement/verification.json"
+  },
+  "author_id": "discovery-writer-c953d346c91b4fd091e89947118aedec"
+}
