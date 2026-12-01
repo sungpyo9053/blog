@@ -1,0 +1,137 @@
+<p>If your Nav2 robot drives to the goal and then keeps rotating in place, the goal checker is probably still waiting on the heading. Raise <code>yaw_goal_tolerance</code> under <code>general_goal_checker</code> in the <code>controller_server</code> parameters. I ran into this in a simulation with TurtleBot3, ROS 2 Humble and Nav2: the robot kept rotating in place near the goal. I fixed it by increasing <code>yaw_goal_tolerance</code>.</p>
+
+<p><strong>Where the numbers come from.</strong> I don't have the original value, the value I raised it to, an error message or a screenshot from that run. Every number, log line and default below comes from a separate reproduction. It was reproduced in Docker on 2026-12-01 (<code>ros:humble-ros-base</code>, navigation2 1.1.20, Gazebo 11.10.2, TurtleBot3 waffle model from <code>tb3_simulation_launch.py</code>); commands are in the <a href="https://github.com/sungpyo9053/blog/tree/main/editorial/en/2026-12-xx-nav2-robot-spins-near-goal-yaw-goal-tolerance/evidence/nav2yaw">evidence folder</a>. The reproduction shows one way to get this symptom and why a larger tolerance stops it. It does not prove that the same thing happened in my run.</p>
+
+<h2>The fix: raise yaw_goal_tolerance in general_goal_checker</h2>
+
+<p>The setting lives in the <code>controller_server</code> section of your params file. In the <code>nav2_params.yaml</code> that ships with <code>nav2_bringup</code> on Humble, it looks like this:</p>
+
+<pre><code>controller_server:
+  ros__parameters:
+    controller_frequency: 20.0
+    goal_checker_plugins: ["general_goal_checker"] # "precise_goal_checker"
+    progress_checker:
+      plugin: "nav2_controller::SimpleProgressChecker"
+      required_movement_radius: 0.5
+      movement_time_allowance: 10.0
+    general_goal_checker:
+      stateful: True
+      plugin: "nav2_controller::SimpleGoalChecker"
+      xy_goal_tolerance: 0.25
+      yaw_goal_tolerance: 0.25</code></pre>
+
+<p>The value is in radians, so the shipped 0.25 is about 14.3 degrees. Change only that line in your own copy of the file. Then pass it to the launch file with <code>params_file:=</code>, the same way the reproduction did:</p>
+
+<pre><code>ros2 launch nav2_bringup tb3_simulation_launch.py headless:=True use_rviz:=False params_file:=/w/params/nav2_params_yaw_TOL.yaml</code></pre>
+
+<p>Make sure you edit the goal checker's key, <code>general_goal_checker.yaw_goal_tolerance</code>. In the shipped file the DWB block <code>FollowPath</code> has its own <code>xy_goal_tolerance: 0.25</code>, but that is a different parameter. If your goal checker has another name in <code>goal_checker_plugins</code>, the key starts with that name instead.</p>
+
+<h3>Check the value the controller actually loaded</h3>
+
+<p>A params file that never got loaded is an easy mistake, so read the value back from the running node. The usual command is:</p>
+
+<pre><code>ros2 param get /controller_server general_goal_checker.yaw_goal_tolerance</code></pre>
+
+<p>That exact command was not used in the reproduction. An earlier attempt that called <code>ros2 param get</code> from the run script printed <code>Node not found</code> (see <code>failed_attempts/NOTES.txt</code>). The final probe called the same service that command uses, <code>/controller_server/get_parameters</code>, before sending each goal. For the 0.001 run it printed:</p>
+
+<pre><code>PARAM controller_server general_goal_checker.yaw_goal_tolerance = 0.001
+PARAM controller_server general_goal_checker.xy_goal_tolerance = 0.25
+PARAM controller_server general_goal_checker.stateful = True
+PARAM controller_server FollowPath.plugin = dwb_core::DWBLocalPlanner</code></pre>
+
+<p>In all 48 reproduction runs, the value read back matched the value written to the file.</p>
+
+<h2>What the reproduction did</h2>
+
+<p>The launch file was the stock <code>nav2_bringup tb3_simulation_launch.py</code>, headless. Its default robot is <code>turtlebot3_waffle</code>, and setting <code>TURTLEBOT3_MODEL</code> does not change that. So the reproduction used waffle, which may not be the model from my run. Gazebo ran at a mean real-time factor of 0.91 to 0.97 on a 2 vCPU host. The first attempt couldn't spawn the robot (<code>Unable to find uri[model://turtlebot3_world]</code>) until <code>GAZEBO_MODEL_PATH</code> was extended with the <code>turtlebot3_gazebo/models</code> folder.</p>
+
+<p>Each run started a fresh container and set the initial pose to the spawn point (-2.0, -0.5, yaw 0). It then sent one <code>NavigateToPose</code> goal at x=-0.55, y=-0.55, yaw 1.5708 rad. The robot arrives heading roughly along the x axis, so it has to turn about 90 degrees at the end. Only <code>general_goal_checker.yaw_goal_tolerance</code> changed between runs, from 0.5 down to 0.0001 rad. The probe logged every <code>/cmd_vel</code> message with the robot pose from TF. The timeout was 120 s of wall time.</p>
+
+<h2>Results for each yaw_goal_tolerance value</h2>
+
+<p>Reproduced in Docker on 2026-12-01 (<code>ros:humble-ros-base</code>, navigation2 1.1.20, Gazebo 11.10.2, TurtleBot3 waffle model from <code>tb3_simulation_launch.py</code>); commands are in the evidence folder. "In-place span" is the sim time of in-place rotation commands after the robot came within 0.25 m of the goal. "Sign flips" counts how often <code>angular.z</code> changed direction during that time. "Yaw error" is the map-frame heading error after the result came back.</p>
+
+<table>
+<thead><tr><th>yaw_goal_tolerance (rad)</th><th>Runs</th><th>Result</th><th>In-place span (sim s)</th><th>Sign flips</th><th>Runs with "Failed to make progress"</th><th>Yaw error after result (deg)</th></tr></thead>
+<tbody>
+<tr><td>0.5</td><td>3</td><td>all SUCCEEDED</td><td>1.9–2.0</td><td>0</td><td>0 of 3</td><td>27.35–27.61</td></tr>
+<tr><td>0.25 (shipped default)</td><td>3</td><td>all SUCCEEDED</td><td>3.1–3.3</td><td>0</td><td>0 of 3</td><td>13.62–14.10</td></tr>
+<tr><td>0.05</td><td>3</td><td>all SUCCEEDED</td><td>6.0–6.4</td><td>0</td><td>0 of 3</td><td>2.58–2.71</td></tr>
+<tr><td>0.02</td><td>3</td><td>all SUCCEEDED</td><td>6.8–8.1</td><td>0–3</td><td>0 of 3</td><td>0.85–1.09</td></tr>
+<tr><td>0.01</td><td>6</td><td>all SUCCEEDED</td><td>6.9–22.5</td><td>0–32</td><td>1 of 6</td><td>0.32–0.45</td></tr>
+<tr><td>0.005</td><td>6</td><td>all SUCCEEDED</td><td>6.7–11.6</td><td>0–6</td><td>2 of 6</td><td>0.10–0.34</td></tr>
+<tr><td>0.002</td><td>6</td><td>all SUCCEEDED</td><td>6.5–22.6</td><td>0–30</td><td>4 of 6</td><td>-0.16 to 0.18</td></tr>
+<tr><td>0.001</td><td>6</td><td>all SUCCEEDED</td><td>6.8–49.1</td><td>0–71</td><td>3 of 6</td><td>-0.13 to 0.08</td></tr>
+<tr><td>0.0005</td><td>6</td><td>all SUCCEEDED</td><td>7.3–10.9</td><td>0–8</td><td>5 of 6</td><td>-0.13 to -0.10</td></tr>
+<tr><td>0.0001</td><td>6</td><td>all SUCCEEDED</td><td>9.3–24.8</td><td>2–35</td><td>6 of 6</td><td>-0.10 to 0.21</td></tr>
+</tbody>
+</table>
+
+<p>Every run in the reproduction ended SUCCEEDED, and none hit the 120 s timeout. An endless spin was not reproduced with any tolerance down to 0.0001 rad. At the shipped 0.25 the robot didn't spin for long: one in-place turn of 3.1 to 3.3 s, with no change of direction. Long back-and-forth rotation only appeared at 0.01 and below. Even there, 11 of the 12 runs at 0.01 and 0.005 finished within 11.6 s of in-place rotation and 6 sign flips.</p>
+
+<p>The trade-off shows in the last column. With 0.25 the robot stopped 13.62 to 14.10 degrees short of the requested heading, just inside the tolerance. With 0.5 it stopped about 27 degrees short. A bigger tolerance ends the rotation sooner because Nav2 accepts a less exact final heading.</p>
+
+<h2>Why the robot keeps rotating near the goal</h2>
+
+<h3>Position is accepted first, then only the heading counts</h3>
+
+<p>The shipped goal checker has <code>stateful: True</code>. Once the robot is inside <code>xy_goal_tolerance</code>, the checker remembers that and only checks yaw after that. In the reproduction the final distance to the goal was 0.198 to 0.250 m in every run. So the robot stopped driving just inside the 0.25 m circle and finished the goal by turning on the spot.</p>
+
+<p>The DWB controller's critic list starts with <code>RotateToGoal</code>, configured like this in the shipped file:</p>
+
+<pre><code>      critics: ["RotateToGoal", "Oscillation", "BaseObstacle", "GoalAlign", "PathAlign", "PathDist", "GoalDist"]
+      RotateToGoal.scale: 32.0
+      RotateToGoal.slowing_factor: 5.0
+      RotateToGoal.lookahead_time: -1.0</code></pre>
+
+<p>Near the goal the <code>/cmd_vel</code> log shows exactly that: <code>linear.x</code> of 0.0 and only <code>angular.z</code>. The goal checker keeps the goal open until the heading error is inside <code>yaw_goal_tolerance</code>. A very small tolerance therefore means a long final rotation.</p>
+
+<h3>Rocking at the smallest angular speed</h3>
+
+<p>With a tolerance of 0.01 rad or less, the final rotation sometimes turned into a slow back-and-forth. The smallest commanded speed was 0.0526 rad/s in either direction. Here are rows from <code>cmd_vel_0.001_3.csv</code>, the worst run (sim time, <code>linear.x</code>, <code>angular.z</code>, map-frame yaw error in rad):</p>
+
+<pre><code>sim_s   lin_x  ang_z    yaw_err
+26.3    0.0    0.0526   0.0335
+29.1    0.0   -0.0526   0.0315
+32.0    0.0    0.0526   0.0224
+40.7    0.0   -0.0526   0.0281
+46.4    0.0   -0.0526   0.0153
+52.1    0.0    0.0526   0.0428</code></pre>
+
+<p>From sim time 26.3 s to 58.0 s the robot's x position stayed at -0.7638 m. Every command in that window was 0.0526, -0.0526 or 0 rad/s, and the map-frame heading error stayed between 0.015 and 0.061 rad. That run had 71 sign flips over 49.1 s of in-place rotation. The values are rounded from the CSV. The error is measured in the map frame, and the frame the controller used was not logged.</p>
+
+<h3>"Failed to make progress" and a recovery spin</h3>
+
+<p>Turning in place does not move the robot. The shipped progress checker wants 0.5 m of movement (<code>required_movement_radius</code>) within 10 s (<code>movement_time_allowance</code>). Rotating longer than that produced this, from <code>launch_0.001_3.log</code>:</p>
+
+<pre><code>[ERROR] [1796084528.261485284] [controller_server]: Failed to make progress
+[WARN] [1796084528.261724710] [controller_server]: [follow_path] [ActionServer] Aborting handle.</code></pre>
+
+<p>The behavior tree then cleared the costmap and sent the path again, and the rocking started over. In that run it happened 4 times. After the fourth time the recovery behavior ran a spin, and the goal finished a few seconds later:</p>
+
+<pre><code>[behavior_server]: Running spin
+[behavior_server]: Turning 1.57 for spin behavior.
+[behavior_server]: spin completed successfully
+[controller_server]: Reached the goal!
+[bt_navigator]: Goal succeeded</code></pre>
+
+<p>That run took 57.0 s of wall time, against 8.67 to 10.50 s at the default 0.25. Seen from outside, this is a robot at the goal that keeps turning, stops, turns a quarter circle and comes back. The progress-checker error appeared in every run at 0.0001 and in 5 of 6 at 0.0005. It never appeared at 0.02 or above.</p>
+
+<h2>Picking a value</h2>
+
+<p>The reproduction doesn't give one right number, and I don't know which value fixed my run. What it shows is a range. From 0.02 rad up to 0.5 rad, no run logged a progress-checker error, and none changed direction more than 3 times. Pick the largest heading error your task can accept, convert it to radians, and set that. If you need a tight heading, look at the rows above first. At 0.01 and below, rocking and recovery were common in this setup.</p>
+
+<p>If raising the tolerance changes nothing, read the live value again with the command above. A value that didn't change means the params file you edited is not the one the launch file loaded.</p>
+
+<h2>Not tested in the reproduction</h2>
+
+<ul>
+<li>The heading error in the controller's own frame (odom) at the moment the goal checker accepted the goal. Yaw error was measured in the <code>map</code> frame. AMCL corrections after the result can shift it, for example 0.27 degrees at the last <code>/cmd_vel</code> against 0.17 degrees in the final line in one 0.005 run.</li>
+<li>A real robot. Motor deadband, wheel slip and IMU drift are not in Gazebo, so real hardware may behave differently near the goal.</li>
+<li><code>precise_goal_checker</code>, <code>stateful: False</code>, other controllers such as MPPI or Regulated Pure Pursuit, and the velocity smoother's deadband. Only <code>general_goal_checker.yaw_goal_tolerance</code> was changed.</li>
+<li>The burger model. Only the launch file's default waffle was run.</li>
+</ul>
+
+<p>Package versions: ros-humble-navigation2 1.1.20, ros-humble-nav2-bringup 1.1.20, ros-humble-turtlebot3-gazebo 2.3.8, ros-humble-gazebo-ros 3.9.0, Gazebo 11.10.2. Dockerfile, run scripts, the probe, every launch log and every <code>/cmd_vel</code> CSV are in the <a href="https://github.com/sungpyo9053/blog/tree/main/editorial/en/2026-12-xx-nav2-robot-spins-near-goal-yaw-goal-tolerance/evidence/nav2yaw">evidence folder</a>.</p>
+
+<p>If your robot still turns back and forth with a larger tolerance, search your launch log for <code>Failed to make progress</code> and count the lines. Then check that <code>stateful</code> is still <code>True</code> in the goal checker you actually loaded.</p>
