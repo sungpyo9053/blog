@@ -16,7 +16,7 @@ Traceback (most recent call last):
     raise UnsupportedTypeSupport(pkg_name)
 rosidl_generator_py.import_type_support_impl.UnsupportedTypeSupport: Could not import 'rosidl_typesupport_c' for package 'my_msgs'</code></pre>
 
-<p>Short answer: the last line is a wrapper. rclpy tried to load the compiled C part of your message package and failed. The real reason is the first exception, above "During handling of the above exception". In my runs it was one of two things. Either the interface package was built while a different Python was first on <code>PATH</code> (<a href="https://huntlab.app/en/ros2-run-conda-venv-no-module-named-torch-shebang/">a venv, conda or uv environment</a>), or the workspace's <code>lib</code> directory was missing from <code>LD_LIBRARY_PATH</code>. For the first case, this fixed it on Humble, Jazzy and Lyrical:</p>
+<p>The last line is a wrapper. rclpy tried to load the compiled C part of your message package and failed. The real reason is the first exception, above "During handling of the above exception". In my runs it was one of two things. Either the interface package was built while a different Python was first on <code>PATH</code> (<a href="https://huntlab.app/en/ros2-run-conda-venv-no-module-named-torch-shebang/">a venv, conda or uv environment</a>), or the workspace's <code>lib</code> directory was missing from <code>LD_LIBRARY_PATH</code>. For the first case, this fixed it on Humble, Jazzy and Lyrical:</p>
 
 <pre><code>deactivate            # or: conda deactivate
 cd ~/ws
@@ -156,10 +156,8 @@ libmy_msgs__rosidl_generator_c.so =&gt; not found</code></pre>
 
 <p>Not tested: conda environments (I used a uv venv, which I expect to behave the same but did not check), a venv with the same Python minor version as ROS, ament_python packages run through <code>ros2 run</code>, rclcpp, building in one image and running in another, overlays where a dependency message package was rebuilt underneath, <code>--symlink-install</code>, <code>--merge-install</code>, Windows, macOS, ARM, distros older than Humble, Cyclone DDS and other RMWs, and <code>sudo</code> as a non-root user with custom <code>env_keep</code> rules.</p>
 
-<h2 id="faq">FAQ</h2>
+<h2 id="faq">Follow-up questions</h2>
 
-<h3>What does Could not import 'rosidl_typesupport_c' for package mean?</h3>
-<p>rclpy found the Python message class but could not load its compiled typesupport module. The first exception in the traceback says why. In my runs it was either a build made with another Python, or a missing workspace <code>lib</code> directory on <code>LD_LIBRARY_PATH</code>.</p>
 
 <h3>The build succeeded. Why does it fail only at runtime?</h3>
 <p>colcon reported success with a venv Python 3.11 on all three distros. The import also worked. The compiled part is only loaded when you create a publisher, subscription or service, or run <code>ros2 topic pub</code>, so that is where it failed.</p>
@@ -175,7 +173,6 @@ libmy_msgs__rosidl_generator_c.so =&gt; not found</code></pre>
 
 <script type="application/ld+json">
 {"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [
-{"@type": "Question", "name": "What does Could not import rosidl_typesupport_c for package mean?", "acceptedAnswer": {"@type": "Answer", "text": "rclpy found the Python message class but could not load its compiled typesupport module. The first exception in the traceback says why. In my runs it was either a build made with another Python, or a missing workspace lib directory on LD_LIBRARY_PATH."}},
 {"@type": "Question", "name": "The build succeeded. Why does it fail only at runtime?", "acceptedAnswer": {"@type": "Answer", "text": "colcon reported success with a venv Python 3.11 on Humble, Jazzy and Lyrical, and the import worked. The compiled part is only loaded when you create a publisher, subscription or service, or run ros2 topic pub, so that is where it failed."}},
 {"@type": "Question", "name": "I deactivated conda or the venv and rebuilt. Why is it still broken?", "acceptedAnswer": {"@type": "Answer", "text": "CMakeCache.txt still holds the old interpreter. A plain rebuild and --cmake-force-configure both left the package broken. --cmake-clean-cache or deleting build/my_msgs and install/my_msgs fixed it on Humble, Jazzy and Lyrical."}},
 {"@type": "Question", "name": "What does ImportError libpython3.11.so.1.0 mean here?", "acceptedAnswer": {"@type": "Answer", "text": "On Jazzy and Lyrical the typesupport module was linked against Python 3.11 while ROS runs a different Python. Rebuild the interface package with the system Python. On Humble the same mismatch shows up as No module named my_msgs_s__rosidl_typesupport_c."}},
