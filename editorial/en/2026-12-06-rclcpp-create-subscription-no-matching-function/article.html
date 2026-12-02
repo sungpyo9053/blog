@@ -5,7 +5,7 @@
 
 <pre><code>/opt/ros/humble/include/rclcpp/rclcpp/any_subscription_callback.hpp:394:25: error: no match for ‘operator=’ (operand types are ‘rclcpp::detail::AnySubscriptionCallbackHelper&lt;std_msgs::msg::String_&lt;std::allocator&lt;void&gt; &gt;, std::allocator&lt;void&gt;, false&gt;::variant_type’ {aka ‘std::variant&lt;std::function&lt;void(const std_msgs::msg::String_&lt;std::allocator&lt;void&gt; &gt;&amp;)&gt;, ...</code></pre>
 
-<p>Short answer: pass the message type as a template argument, a QoS (a depth like <code>10</code> is enough) as the second argument, and a callback whose parameter is one of the forms rclcpp accepts. This line compiled on Humble, Jazzy and Lyrical:</p>
+<p>Pass the message type as a template argument, a QoS (a depth like <code>10</code> is enough) as the second argument, and a callback whose parameter is one of the forms rclcpp accepts. This line compiled on Humble, Jazzy and Lyrical:</p>
 
 <pre><code class="language-cpp">sub_ = create_subscription&lt;std_msgs::msg::String&gt;(
   "chatter", 10,
@@ -168,10 +168,7 @@
 
 <p>Clang and MSVC, builds with <code>-Wall -Wextra</code>, C++20 and <code>std::bind_front</code>, a <code>static_cast</code> for overloaded callbacks, <code>rclcpp_lifecycle::LifecycleNode</code>, components, intra-process communication, custom message types, a missing message header (the cause in <a href="https://robotics.stackexchange.com/questions/105193">this create_publisher question</a>), subscription options and message memory strategies, Foxy, Iron and Rolling.</p>
 
-<h2 id="faq">FAQ</h2>
-
-<h3>What causes "no matching function for call to create_subscription"?</h3>
-<p>In my run, one of three things: no QoS argument after the topic name, no message type in angle brackets, or an <code>rmw_qos_profile_t</code> passed where an <code>rclcpp::QoS</code> is expected. Add a depth such as <code>10</code>, write <code>create_subscription&lt;T&gt;</code>, or use <code>rclcpp::SensorDataQoS()</code>.</p>
+<h2 id="faq">Follow-up questions</h2>
 
 <h3>Why do I get "no match for operator=" in any_subscription_callback.hpp?</h3>
 <p>The callback's parameter isn't one rclcpp accepts, or it takes a different message type than the subscription. Forms that compiled are <code>const T &amp;</code>, <code>T</code>, <code>T::SharedPtr</code>, <code>T::ConstSharedPtr</code>, <code>const T::ConstSharedPtr &amp;</code> and <code>T::UniquePtr</code>, optionally with <code>const rclcpp::MessageInfo &amp;</code>. <code>T &amp;</code>, <code>const T::SharedPtr &amp;</code> and raw pointers failed.</p>
@@ -187,7 +184,6 @@
 
 <script type="application/ld+json">
 {"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [
-{"@type": "Question", "name": "What causes no matching function for call to create_subscription?", "acceptedAnswer": {"@type": "Answer", "text": "In my run, one of three things: no QoS argument after the topic name, no message type in angle brackets, or an rmw_qos_profile_t passed where an rclcpp::QoS is expected. Add a depth such as 10, write the message type as a template argument, or use rclcpp::SensorDataQoS()."}},
 {"@type": "Question", "name": "Why do I get no match for operator= in any_subscription_callback.hpp?", "acceptedAnswer": {"@type": "Answer", "text": "The callback parameter is not one rclcpp accepts, or it takes a different message type than the subscription. Forms that compiled are const T reference, T by value, T::SharedPtr, T::ConstSharedPtr, const T::ConstSharedPtr reference and T::UniquePtr, optionally with a const rclcpp::MessageInfo reference. A non-const T reference, a const T::SharedPtr reference and raw pointers failed."}},
 {"@type": "Question", "name": "How do I pass an extra argument to a ROS 2 C++ subscription callback?", "acceptedAnswer": {"@type": "Answer", "text": "Use a lambda that calls your function with the extra value, for example cb(msg, 1). It compiled and ran on Humble, Jazzy and Lyrical. std::bind with the extra value bound, std::bind(cb, this, _1, 1), failed to compile on all three."}},
 {"@type": "Question", "name": "Is const SharedPtr reference allowed as a callback parameter?", "acceptedAnswer": {"@type": "Answer", "text": "No. A const T::SharedPtr reference failed on all three distros. A const T::ConstSharedPtr reference compiled, and so did T::SharedPtr by value."}},
