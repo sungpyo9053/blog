@@ -44,7 +44,7 @@ client_->async_send_request(request,
 
 <p>On 2026-11-03 I used the official <code>ros:humble-ros-base</code>, <code>ros:jazzy-ros-base</code> and <code>ros:lyrical-ros-base</code> Docker images, one distro after another, on a 2 vCPU Linux VM. One ament_cmake package held two executables. <code>uncaught</code> is the plain mistake with no <code>try</code>: add a node to an executor, then call <code>rclcpp::spin(node)</code>. <code>cases</code> takes a case name, runs one pattern from the table, and catches the exception in <code>main()</code> so it can print <code>what()</code> and the time since start.</p>
 
-<p>The service cases use a <code>std_srvs/srv/Trigger</code> server on a second node, <code>srv_node</code>, in the same process, spun by its own SingleThreadedExecutor in a separate thread. The calling node has a 100 ms wall timer. For the fixes, the timer sends one request per tick until 20 have been sent, and the program records the time from <code>async_send_request</code> to the reply. Because client and server share one process, these times show the cost of each pattern, not network latency.</p>
+<p>The service cases use a <code>std_srvs/srv/Trigger</code> server on a second node, <code>srv_node</code>, in the same process, spun by its own SingleThreadedExecutor in a separate thread. The calling node has a 100 ms wall timer. For the fixes, the timer sends one request per tick until 20 have been sent, and the program records the time from <code>async_send_request</code> to the reply. Because client and server share one process, these times show the cost of each pattern, not network latency. If your client never finds its server in the first place, see <a href="https://huntlab.app/en/ros2-service-call-waiting-for-service-to-become-available/">waiting for service to become available</a>.</p>
 
 <p>The package built with no warnings on Humble and Jazzy. On Lyrical, both uses of the free function <code>rclcpp::spin_some(node)</code> printed a deprecation warning (see Version notes).</p>
 
@@ -60,7 +60,7 @@ client_->async_send_request(request,
 
 <p>The last one is the pattern in most of the questions linked below: someone calls a service from inside a callback the same way the client tutorial does from <code>main()</code>. The tutorial code works because nothing is spinning yet when <code>main()</code> calls <code>spin_until_future_complete</code>. I ran that too. 20 out of 20 calls completed, with a median of 0.070 ms (Humble), 0.090 ms (Jazzy) and 0.068 ms (Lyrical) per call. The same line inside a timer callback threw on the first call.</p>
 
-<p>The message is the same wherever it comes from. A shell that ends in <code>terminate called after throwing</code> doesn't tell you which line did it. Look for any call that takes the node itself (<code>rclcpp::spin*</code>, <code>spin_until_future_complete</code>, a <code>SyncParametersClient</code> built from the node) and runs while the node is already spinning.</p>
+<p>The message is the same wherever it comes from. <a href="https://huntlab.app/en/ros2-terminate-called-after-throwing-std-bad-weak-ptr-shared-from-this/">A shell that ends in <code>terminate called after throwing</code></a> doesn't tell you which line did it. Look for any call that takes the node itself (<code>rclcpp::spin*</code>, <code>spin_until_future_complete</code>, a <code>SyncParametersClient</code> built from the node) and runs while the node is already spinning.</p>
 
 <h3>SyncParametersClient hits it too</h3>
 
@@ -137,11 +137,11 @@ client_->async_send_request(request,
 <li>How often the MultiThreadedExecutor abort printed the real message differed between distros (table above). With 10 runs each, I wouldn't read more into that than "either can happen".</li>
 </ul>
 
-<p>The rclpy version of this problem has different messages. If you see <code>Executor is already spinning</code> or a stalled <code>spin_until_future_complete</code> from Python, see <a href="https://huntlab.app/en/rclpy-asyncio-no-running-event-loop-call-async-hangs/">rclpy and asyncio: no running event loop, hung service calls</a>.</p>
+<p>The rclpy version of this problem has different messages. If you see <code>Executor is already spinning</code> or a stalled <code>spin_until_future_complete</code> from Python, see <a href="https://huntlab.app/en/rclpy-asyncio-no-running-event-loop-call-async-hangs/">rclpy and asyncio: no running event loop, hung service calls</a>. For rclpy service calls that deadlock in callbacks, see <a href="https://huntlab.app/en/rclpy-generator-already-executing-multithreadedexecutor-callback-groups/">generator already executing and rclpy callback groups</a>.</p>
 
 <h2>Not tested</h2>
 
-<p>Component containers and <code>rclcpp_components</code>, lifecycle node transitions such as <code>on_configure</code>, action servers and clients, the StaticSingleThreadedExecutor and the EventsExecutor, <code>AsyncParametersClient</code>, Reentrant callback groups, a server in another process or on another machine, Cyclone DDS or other RMWs, calling <code>remove_node</code> during a spin, and Foxy, Iron, Kilted and Rolling.</p>
+<p>Component containers and <code>rclcpp_components</code>, lifecycle node transitions such as <code>on_configure</code>, <a href="https://huntlab.app/en/ros2-action-send-goal-waiting-for-an-action-server-to-become-available/">action servers and clients</a>, the StaticSingleThreadedExecutor and the EventsExecutor, <code>AsyncParametersClient</code>, Reentrant callback groups, a server in another process or on another machine, Cyclone DDS or other RMWs, calling <code>remove_node</code> during a spin, and Foxy, Iron, Kilted and Rolling.</p>
 
 <h2 id="faq">FAQ</h2>
 
@@ -173,3 +173,4 @@ client_->async_send_request(request,
 <p>Measured on 2026-11-03 with <code>ros:humble-ros-base</code> (<code>sha256:d9bcf2e6f72d...</code>, rclcpp 16.0.21, rclpy 3.3.22, ros2cli 0.18.20, rmw 6.1.4, g++ 11.4.0), <code>ros:jazzy-ros-base</code> (<code>sha256:8eed0a4669bb...</code>, rclcpp 28.1.22, rclpy 7.1.12, ros2cli 0.32.13, rmw 7.3.4, g++ 13.3.0) and <code>ros:lyrical-ros-base</code> (<code>sha256:3224ee150cb0...</code>, rclcpp 32.0.3, rclpy 10.0.11, ros2cli 0.40.9, rmw 7.10.2, g++ 15.2.0), with <code>RMW_IMPLEMENTATION</code> unset. Full digests are in <code>digests.txt</code>.</p>
 
 <p>Script and raw output: <a href="https://github.com/sungpyo9053/blog/tree/main/editorial/en/2026-12-08-rclcpp-node-already-added-to-executor/evidence">evidence folder</a>. Questions this answers: <a href="https://robotics.stackexchange.com/questions/105974">ros2 spinning problem (Node has already been added to an executor, spin_once() called while already spinning)</a>, <a href="https://robotics.stackexchange.com/questions/101952">Attempt to trigger a ROS2 Service from within an ROS2 Action server</a>, <a href="https://robotics.stackexchange.com/questions/111827">ROS2 Service call inside Lifecycle configure state change</a>, <a href="https://github.com/ros2/rclcpp/issues/2359">Calling a service from inside a service</a>, <a href="https://github.com/ros2/rclcpp/issues/2940">Parameter clients does not support spin_until_future_complete</a>.</p>
+

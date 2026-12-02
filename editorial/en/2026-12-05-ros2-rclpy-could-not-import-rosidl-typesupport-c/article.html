@@ -16,7 +16,7 @@ Traceback (most recent call last):
     raise UnsupportedTypeSupport(pkg_name)
 rosidl_generator_py.import_type_support_impl.UnsupportedTypeSupport: Could not import 'rosidl_typesupport_c' for package 'my_msgs'</code></pre>
 
-<p>Short answer: the last line is a wrapper. rclpy tried to load the compiled C part of your message package and failed. The real reason is the first exception, above "During handling of the above exception". In my runs it was one of two things. Either the interface package was built while a different Python was first on <code>PATH</code> (a venv, conda or uv environment), or the workspace's <code>lib</code> directory was missing from <code>LD_LIBRARY_PATH</code>. For the first case, this fixed it on Humble, Jazzy and Lyrical:</p>
+<p>Short answer: the last line is a wrapper. rclpy tried to load the compiled C part of your message package and failed. The real reason is the first exception, above "During handling of the above exception". In my runs it was one of two things. Either the interface package was built while a different Python was first on <code>PATH</code> (<a href="https://huntlab.app/en/ros2-run-conda-venv-no-module-named-torch-shebang/">a venv, conda or uv environment</a>), or the workspace's <code>lib</code> directory was missing from <code>LD_LIBRARY_PATH</code>. For the first case, this fixed it on Humble, Jazzy and Lyrical:</p>
 
 <pre><code>deactivate            # or: conda deactivate
 cd ~/ws
@@ -73,7 +73,7 @@ my_msgs_s__rosidl_typesupport_introspection_c.cpython-311-x86_64-linux-gnu.so</c
 
 <p>That line is a strong hint. If the number in <code>libpython3.X</code> is not your ROS Python version, the package was built with another Python.</p>
 
-<p>The CLI fails the same way. <code>ros2 topic pub --once /num my_msgs/msg/Num "{num: 1}"</code> exited with code 1 and the same <code>UnsupportedTypeSupport</code> line on all three distros. <code>ros2 interface show my_msgs/msg/Num</code> worked and printed <code>int64 num</code>, because it only reads the interface definition. A working <code>interface show</code> doesn't prove that the build is usable from Python.</p>
+<p>The CLI fails the same way. <code>ros2 topic pub --once /num my_msgs/msg/Num "{num: 1}"</code> exited with code 1 and the same <code>UnsupportedTypeSupport</code> line on all three distros. <code>ros2 interface show my_msgs/msg/Num</code> worked and printed <code>int64 num</code>, because it only reads the interface definition. A working <code>interface show</code> doesn't prove that the build is usable from Python. If the CLI rejects the message text itself, see <a href="https://huntlab.app/en/ros2-topic-pub-failed-to-populate-field-yaml/">the YAML forms that work for topic pub and service call</a>.</p>
 
 <p>Running the script with the venv still active gave a different error. On Humble and Lyrical it was <code>ModuleNotFoundError: No module named 'rclpy._rclpy_pybind11'</code>, because rclpy itself is compiled for the system Python. On Jazzy it failed even earlier, with <code>ModuleNotFoundError: No module named 'yaml'</code>. If that is what you see, the <a href="https://huntlab.app/en/no-module-named-rclpy-rclpy-pybind11-ros-2/">rclpy import post</a> covers it.</p>
 
@@ -99,6 +99,7 @@ found: my_msgs_s__rosidl_typesupport_introspection_c.cpython-311-x86_64-linux-gn
 
 <p>On Jazzy and Lyrical the file names don't show the version, so look at the package directory instead. <code>python3.11</code> in that path, when your ROS Python is 3.12 or 3.14, is the same problem.</p>
 
+<p>Building interfaces with a venv Python can also fail earlier, at build time, with <a href="https://huntlab.app/en/ros2-colcon-build-module-em-has-no-attribute-buffered-opt-empy/">module &#39;em&#39; has no attribute &#39;BUFFERED_OPT&#39;</a>.</p>
 <h2>Cause 2: the workspace lib directory is not on LD_LIBRARY_PATH</h2>
 
 <p>This one comes from setting up the environment by hand, as some IDE run configurations do. I built <code>my_msgs</code> normally with the system Python. Then I sourced only <code>/opt/ros/&lt;distro&gt;/setup.bash</code> and added the package's Python directory to <code>PYTHONPATH</code> myself. The import worked, and <code>create_publisher</code> failed with the same outer error on all three distros. The first exception was:</p>
@@ -111,7 +112,7 @@ found: my_msgs_s__rosidl_typesupport_introspection_c.cpython-311-x86_64-linux-gn
 libmy_msgs__rosidl_typesupport_c.so =&gt; not found
 libmy_msgs__rosidl_generator_c.so =&gt; not found</code></pre>
 
-<p>Adding <code>/ws/install/my_msgs/lib</code> to <code>LD_LIBRARY_PATH</code> made the script print the OK line on all three distros. Sourcing <code>install/setup.bash</code> does the same thing for every package in the workspace. After sourcing it, <code>LD_LIBRARY_PATH</code> had the <code>my_msgs</code> entry on every distro, and the script worked. In an IDE, the simplest fix is to start the IDE from a shell where the workspace is already sourced.</p>
+<p>Adding <code>/ws/install/my_msgs/lib</code> to <code>LD_LIBRARY_PATH</code> made the script print the OK line on all three distros. <a href="https://huntlab.app/en/ros2-local-setup-bash-vs-setup-bash-ros2-command-not-found/">Sourcing <code>install/setup.bash</code></a> does the same thing for every package in the workspace. After sourcing it, <code>LD_LIBRARY_PATH</code> had the <code>my_msgs</code> entry on every distro, and the script worked. In an IDE, the simplest fix is to start the IDE from a shell where the workspace is already sourced.</p>
 
 <h2>What did not give this error</h2>
 
@@ -185,3 +186,4 @@ libmy_msgs__rosidl_generator_c.so =&gt; not found</code></pre>
 <p>Measured on 2026-11-03 with <code>ros:humble-ros-base</code> (<code>sha256:d9bcf2e6f72d...</code>, Python 3.10.12, rclpy 3.3.22, rclcpp 16.0.21, ros2cli 0.18.20, rmw 6.1.4, rmw_fastrtps_cpp 6.2.10), <code>ros:jazzy-ros-base</code> (<code>sha256:8eed0a4669bb...</code>, Python 3.12.3, rclpy 7.1.12, rclcpp 28.1.22, ros2cli 0.32.13, rmw 7.3.4, rmw_fastrtps_cpp 8.4.4) and <code>ros:lyrical-ros-base</code> (<code>sha256:3224ee150cb0...</code>, Python 3.14.4, rclpy 10.0.11, rclcpp 32.0.3, ros2cli 0.40.9, rmw 7.10.2, rmw_fastrtps_cpp 9.4.10), default RMW (Fast DDS), with CPython 3.11.11 from uv 0.5.31 for the mismatched builds. Full digests are in <code>digests.txt</code>.</p>
 
 <p>Script and raw output: <a href="https://github.com/sungpyo9053/blog/tree/main/editorial/en/2026-12-05-ros2-rclpy-could-not-import-rosidl-typesupport-c/evidence">evidence folder</a>. Questions this answers: <a href="https://robotics.stackexchange.com/questions/103415">Can't publish or echo topics with custom message types from command line</a>, <a href="https://robotics.stackexchange.com/questions/104487">ros2 Iron Ubuntu 22.04 Could not import 'rosidl_typesupport_c' custom msg error</a>, <a href="https://robotics.stackexchange.com/questions/93959">Missing rosidl type support for custom message in Python</a>, <a href="https://github.com/ros2/examples/issues/303">ros2/examples #303: Could not import 'rosidl_typesupport_c' for package</a>, <a href="https://github.com/flynneva/bno055/issues/47">bno055 #47: Could not import 'rosidl_typesupport_c' for package 'example_interfaces'</a>.</p>
+
