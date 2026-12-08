@@ -9,7 +9,7 @@ source /opt/ros/$ROS_DISTRO/setup.bash                # needed for Zenoh, harmle
 export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
 ros2 daemon stop</code></pre>
 
-<p>Or unset the variable to go back to the default: <code>unset RMW_IMPLEMENTATION</code>. An empty value also gave Fast DDS in my runs.</p>
+<p>Or unset the variable to go back to the default: <code>unset RMW_IMPLEMENTATION</code>. An empty value also gave Fast DDS in the reproduction.</p>
 
 <h2>Find your error text</h2>
 
@@ -30,9 +30,9 @@ ros2 daemon stop</code></pre>
 
 <p>The headline always says "not installed", even in the two rows where the package was installed. Don't stop reading at the headline.</p>
 
-<h2>What I ran</h2>
+<h2>How it was reproduced</h2>
 
-<p>On 2026-11-03 I used the official <code>ros:humble-ros-base</code>, <code>ros:jazzy-ros-base</code> and <code>ros:lyrical-ros-base</code> images on a 2-vCPU Ubuntu server, one distro at a time. In all three, <code>/opt/ros/$ROS_DISTRO/lib</code> held one RMW library, <code>librmw_fastrtps_cpp.so</code>, and <code>ros2 doctor --report</code> showed <code>middleware name    : rmw_fastrtps_cpp</code>. One script ran every case in order:</p>
+<p>Everything below was reproduced in Docker on 2026-11-03, using the official <code>ros:humble-ros-base</code>, <code>ros:jazzy-ros-base</code> and <code>ros:lyrical-ros-base</code> images on a 2-vCPU Ubuntu server, one distro at a time. In all three, <code>/opt/ros/$ROS_DISTRO/lib</code> held one RMW library, <code>librmw_fastrtps_cpp.so</code>, and <code>ros2 doctor --report</code> showed <code>middleware name    : rmw_fastrtps_cpp</code>. One script ran every case in order:</p>
 
 <ul>
 <li>A Python probe that prints a line before <code>import rclpy</code>, before <code>rclpy.init()</code> and before <code>create_node</code>, then prints the RMW identifier. It catches any Python exception and exits with code 3 if one occurs.</li>
@@ -45,13 +45,13 @@ ros2 daemon stop</code></pre>
 
 <h2>It fails at import, and you can't catch it</h2>
 
-<p>The probe printed <code>stage: import rclpy</code> and nothing after it. The error came while <code>import rclpy</code> was loading the C extension, before <code>rclpy.init()</code> ran. The process exited with code 1, not the 3 my exception handler would have returned, so no Python exception was raised. rcl prints the message and ends the process itself. That is what <code>exiting with 1.</code> in the message means. A <code>try</code>/<code>except</code> around <code>rclpy.init()</code> won't help, and neither will one around the import.</p>
+<p>The probe printed <code>stage: import rclpy</code> and nothing after it. The error came while <code>import rclpy</code> was loading the C extension, before <code>rclpy.init()</code> ran. The process exited with code 1, not the 3 the probe's exception handler would have returned, so no Python exception was raised. rcl prints the message and ends the process itself. That is what <code>exiting with 1.</code> in the message means. A <code>try</code>/<code>except</code> around <code>rclpy.init()</code> won't help, and neither will one around the import.</p>
 
 <p>It is also fast. The Python probe failed in 0.05 s on Humble, 0.08 s on Jazzy and 0.07 s on Lyrical, wall time. A C++ node, a <code>ros2</code> CLI command and the built rclcpp probe all failed in 0.40 s or less. So if a launch file shows a process that died at once with exit code 1, look in its output for this line.</p>
 
 <h2>Cause 1: the package isn't installed</h2>
 
-<p>This is the common case. A tutorial says <code>export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp</code>, often in <code>~/.bashrc</code>, and the machine or container doesn't have Cyclone DDS. The MoveIt 2 tutorials do this, and one question below hit the error right after that step. Every RMW name I tried that wasn't installed gave the same line: <code>rmw_cyclonedds_cpp</code>, <code>rmw_connextdds</code> and <code>rmw_zenoh_cpp</code>.</p>
+<p>This is the common case. A tutorial says <code>export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp</code>, often in <code>~/.bashrc</code>, and the machine or container doesn't have Cyclone DDS. The MoveIt 2 tutorials do this, and one question below hit the error right after that step. Every RMW name tried that wasn't installed gave the same line: <code>rmw_cyclonedds_cpp</code>, <code>rmw_connextdds</code> and <code>rmw_zenoh_cpp</code>.</p>
 
 <p>Installing the package fixed it on all three distros:</p>
 
@@ -66,7 +66,7 @@ ros2 daemon stop</code></pre>
 </tbody>
 </table>
 
-<p>After the install, the same shell worked without sourcing <code>setup.bash</code> again. The probe printed <code>OK identifier = rmw_cyclonedds_cpp</code> and the component container ran until it was stopped. The rclcpp package I had built before the install also worked with Cyclone without a rebuild. In a binary install, the RMW is picked when the process starts, not when you compile, so you don't need to rebuild your workspace after adding an RMW.</p>
+<p>After the install, the same shell worked without sourcing <code>setup.bash</code> again. The probe printed <code>OK identifier = rmw_cyclonedds_cpp</code> and the component container ran until it was stopped. An rclcpp package built before the install also worked with Cyclone without a rebuild. In a binary install, the RMW is picked when the process starts, not when you compile, so you don't need to rebuild your workspace after adding an RMW.</p>
 
 <h2>Cause 2: a typo or the wrong case</h2>
 
@@ -76,7 +76,7 @@ ros2 daemon stop</code></pre>
 
 <h2>Cause 3: installed, but a library it needs isn't found</h2>
 
-<p>This is the case in GitHub issue rmw_cyclonedds #478. The headline still says "RMW implementation not installed", but the <code>dlopen</code> part names a different file. I reproduced it in two ways.</p>
+<p>This is the case in GitHub issue rmw_cyclonedds #478. The headline still says "RMW implementation not installed", but the <code>dlopen</code> part names a different file. It was reproduced in two ways.</p>
 
 <p>Zenoh, right after <code>apt install ros-$ROS_DISTRO-rmw-zenoh-cpp</code>, in the shell that had already sourced <code>setup.bash</code>:</p>
 
@@ -84,7 +84,7 @@ ros2 daemon stop</code></pre>
 
 <p>That is Jazzy. Humble and Lyrical printed the same thing. <code>librmw_zenoh_cpp.so</code> was found, but the Zenoh C library it links to was not on <code>LD_LIBRARY_PATH</code> yet. Running <code>source /opt/ros/$ROS_DISTRO/setup.bash</code> again fixed it on all three. Cyclone didn't need this because its <code>libddsc.so.0</code> goes into <code>/opt/ros/$ROS_DISTRO/lib/x86_64-linux-gnu</code>, which was already on the path. If you just installed an RMW and get this error, open a new terminal or source the setup file again before you try anything else.</p>
 
-<p>Cyclone with its DDS library missing. I moved <code>/opt/ros/$ROS_DISTRO/lib/x86_64-linux-gnu/libddsc.so.0</code> away for one run. On Humble and Jazzy the message became <code>failed to load shared library 'librmw_cyclonedds_cpp.so' due to dlopen error: libddsc.so.0: cannot open shared object file</code>. On Lyrical my script found no <code>libddsc.so.0</code> to move, because Lyrical ships Cyclone DDS 11.0.1, so that case is untested there.</p>
+<p>Cyclone with its DDS library missing. For one run, <code>/opt/ros/$ROS_DISTRO/lib/x86_64-linux-gnu/libddsc.so.0</code> was moved away. On Humble and Jazzy the message became <code>failed to load shared library 'librmw_cyclonedds_cpp.so' due to dlopen error: libddsc.so.0: cannot open shared object file</code>. On Lyrical the script found no <code>libddsc.so.0</code> to move, because Lyrical ships Cyclone DDS 11.0.1, so that case is untested there.</p>
 
 <h2>Not this error: setup.bash not sourced</h2>
 
@@ -105,12 +105,12 @@ Call Stack (most recent call first):
 
 <p>Jazzy and Lyrical printed the same message from the same file and line. The list after "Choose one of the following" is what you have installed, so it tells you the valid values. Unsetting the variable or installing the package both made the build pass: 5.25 s on Humble, 5.43 s on Jazzy and 6.48 s on Lyrical with the variable unset, and 5.10 s on Humble, 5.33 s on Jazzy and 6.56 s on Lyrical with Cyclone installed and the variable set.</p>
 
-<p>Two questions below show the source-build form of this error, "rmw_implementation was built only with support for ...". I didn't test that message. It comes from a workspace where <code>rmw_implementation</code> itself was compiled from source, and I only used binary packages.</p>
+<p>Two questions below show the source-build form of this error, "rmw_implementation was built only with support for ...". That message was not tested here. It comes from a workspace where <code>rmw_implementation</code> itself was compiled from source, and only binary packages were used here.</p>
 
 <h2>Fix options compared</h2>
 
 <table>
-<thead><tr><th>Fix</th><th>When it fits</th><th>Result in my runs</th></tr></thead>
+<thead><tr><th>Fix</th><th>When it fits</th><th>Result in the reproduction</th></tr></thead>
 <tbody>
 <tr><td><code>unset RMW_IMPLEMENTATION</code> (and remove it from <code>~/.bashrc</code>)</td><td>You don't need a specific RMW</td><td>Fast DDS on all three distros, every case passed</td></tr>
 <tr><td>Fix the spelling to the lowercase name</td><td>The <code>dlopen</code> file name looks wrong</td><td>Not run as its own step; the correct name worked after the install</td></tr>
@@ -122,7 +122,7 @@ Call Stack (most recent call first):
 
 <h2>Mixing RMWs after the fix</h2>
 
-<p>Once two RMWs are installed, it's easy to end up with nodes on different ones. The two DDS implementations talked to each other on one host. A Fast DDS talker sent 100 messages at 10 Hz for 10 seconds, and a Cyclone DDS listener started 1 second later and listening for 8 seconds received 71 on Humble and 70 on Jazzy and Lyrical. In the other direction the Fast DDS listener received 81, 80 and 80. Each listener also saw the other process's node name. I didn't run the same timing with both sides on one RMW, so don't read those counts as a loss rate.</p>
+<p>Once two RMWs are installed, it's easy to end up with nodes on different ones. The two DDS implementations talked to each other on one host. A Fast DDS talker sent 100 messages at 10 Hz for 10 seconds, and a Cyclone DDS listener started 1 second later and listening for 8 seconds received 71 on Humble and 70 on Jazzy and Lyrical. In the other direction the Fast DDS listener received 81, 80 and 80. Each listener also saw the other process's node name. The same timing was not run with both sides on one RMW, so don't read those counts as a loss rate.</p>
 
 <p>Zenoh did not talk to DDS. With a Zenoh router running, a Zenoh listener got 0 messages from a Fast DDS talker and saw only itself, on all three distros. A Zenoh talker to a Zenoh listener worked: 50, 50 and 49 messages in 5 seconds. If nodes are running but can't see each other, check that they all use the same <code>RMW_IMPLEMENTATION</code> before you look at <a href="https://huntlab.app/en/ros2-nodes-cant-see-each-other-ros-automatic-discovery-range/">discovery range and network settings</a>.</p>
 
@@ -131,11 +131,11 @@ Call Stack (most recent call first):
 <p>If you switch to Cyclone DDS and start many processes on one domain, a different limit can appear: <a href="https://huntlab.app/en/ros2-cyclonedds-failed-to-find-a-free-participant-index-for-domain/">Failed to find a free participant index for domain</a>.</p>
 <h2>The daemon kept its old RMW</h2>
 
-<p>The ROS docs say to check that the daemon isn't running with the previous RMW, because "the ROS 2 command line tools will fail". My run showed something quieter. I started the daemon with <code>RMW_IMPLEMENTATION=rmw_fastrtps_cpp</code>, started a Cyclone talker, then ran <code>ros2 node list</code> from a shell set to <code>rmw_cyclonedds_cpp</code>. It returned <code>/talker_py</code> with exit code 0, as did <code>--no-daemon</code>. Only one daemon process was running, and its command line still ended in <code>--rmw-implementation rmw_fastrtps_cpp</code>. <code>ros2 daemon status</code> printed only <code>The daemon is running</code>, without the RMW. So the CLI used a Fast DDS daemon for a Cyclone shell and gave no sign of it. That worked here only because the two DDS implementations interoperate. <a href="https://huntlab.app/en/ros2-node-list-shows-killed-nodes-ros2-daemon-stale/">Run <code>ros2 daemon stop</code></a> whenever you change the variable. You can see which RMW the daemon has with <code>ps -eo args | grep ros2-daemon</code>.</p>
+<p>The ROS docs say to check that the daemon isn't running with the previous RMW, because "the ROS 2 command line tools will fail". The reproduction showed something quieter. The daemon was started with <code>RMW_IMPLEMENTATION=rmw_fastrtps_cpp</code>, then a Cyclone talker, then <code>ros2 node list</code> was run from a shell set to <code>rmw_cyclonedds_cpp</code>. It returned <code>/talker_py</code> with exit code 0, as did <code>--no-daemon</code>. Only one daemon process was running, and its command line still ended in <code>--rmw-implementation rmw_fastrtps_cpp</code>. <code>ros2 daemon status</code> printed only <code>The daemon is running</code>, without the RMW. So the CLI used a Fast DDS daemon for a Cyclone shell and gave no sign of it. That worked here only because the two DDS implementations interoperate. <a href="https://huntlab.app/en/ros2-node-list-shows-killed-nodes-ros2-daemon-stale/">Run <code>ros2 daemon stop</code></a> whenever you change the variable. You can see which RMW the daemon has with <code>ps -eo args | grep ros2-daemon</code>.</p>
 
 <h2>Version notes</h2>
 
-<p>The message was word for word the same on Humble, Jazzy and Lyrical. Only the source locations moved: <code>shared_library.c:99</code>, <code>functions.cpp:65</code> and <code>rmw_implementation_identifier_check.c:139</code> on Humble; <code>:99</code>, <code>:65</code> and <code>:143</code> on Jazzy; <code>:96</code>, <code>:67</code> and <code>:143</code> on Lyrical. Drop them when you search. The CMake error was at <code>get_default_rmw_implementation.cmake:60</code> on all three. Jazzy's call stack showed only <code>CMakeLists.txt:4 (find_package)</code>, while Humble and Lyrical listed the chain through rcl and rclcpp. The docs also show a second form, <code>Expected RMW implementation identifier of '...' but instead found 'rmw_fastrtps_cpp', exiting with 102</code>, for installs with a single RMW. I never got it from the binary packages, only the "not installed" form. <code>rmw_zenoh_cpp</code> was in apt for all three: 0.1.11 on Humble, 0.2.11 on Jazzy and 0.10.6 on Lyrical.</p>
+<p>The message was word for word the same on Humble, Jazzy and Lyrical. Only the source locations moved: <code>shared_library.c:99</code>, <code>functions.cpp:65</code> and <code>rmw_implementation_identifier_check.c:139</code> on Humble; <code>:99</code>, <code>:65</code> and <code>:143</code> on Jazzy; <code>:96</code>, <code>:67</code> and <code>:143</code> on Lyrical. Drop them when you search. The CMake error was at <code>get_default_rmw_implementation.cmake:60</code> on all three. Jazzy's call stack showed only <code>CMakeLists.txt:4 (find_package)</code>, while Humble and Lyrical listed the chain through rcl and rclcpp. The docs also show a second form, <code>Expected RMW implementation identifier of '...' but instead found 'rmw_fastrtps_cpp', exiting with 102</code>, for installs with a single RMW. The binary packages never produced it here, only the "not installed" form. <code>rmw_zenoh_cpp</code> was in apt for all three: 0.1.11 on Humble, 0.2.11 on Jazzy and 0.10.6 on Lyrical.</p>
 
 <h2>Not tested</h2>
 
@@ -144,7 +144,7 @@ Call Stack (most recent call first):
 <h2 id="faq">Follow-up questions</h2>
 
 <h3>How do I install rmw_cyclonedds_cpp?</h3>
-<p><code>sudo apt install ros-$ROS_DISTRO-rmw-cyclonedds-cpp</code>. In my runs it added 8 packages, about 2 MB to download, and worked in the same shell right away, with no rebuild of the workspace, on Humble, Jazzy and Lyrical.</p>
+<p><code>sudo apt install ros-$ROS_DISTRO-rmw-cyclonedds-cpp</code>. In the reproduction it added 8 packages, about 2 MB to download, and worked in the same shell right away, with no rebuild of the workspace, on Humble, Jazzy and Lyrical.</p>
 
 <h3>I installed the RMW and still get the error. Why?</h3>
 <p>Check the <code>dlopen</code> part. After installing <code>rmw_zenoh_cpp</code> it named <code>libzenohc.so</code> until <code>setup.bash</code> was sourced again. With Cyclone's <code>libddsc.so.0</code> missing it named that file. Also check the spelling and case. <code>rmw_cyclone_dds_cpp</code> and <code>RMW_CycloneDDS_cpp</code> both failed.</p>
@@ -153,10 +153,10 @@ Call Stack (most recent call first):
 <p>The variable was set at build time to an RMW that isn't installed. The error lists the valid values after "Choose one of the following". Unset the variable or install that RMW. Both made the build pass on all three distros.</p>
 
 <h3>Can I catch this error in Python?</h3>
-<p>No. In my runs it happened during <code>import rclpy</code>, and rcl ended the process with exit code 1 without raising a Python exception. Fix the environment before the process starts.</p>
+<p>No. In the reproduction it happened during <code>import rclpy</code>, and rcl ended the process with exit code 1 without raising a Python exception. Fix the environment before the process starts.</p>
 
 <script type="application/ld+json">
-{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "How do I install rmw_cyclonedds_cpp?", "acceptedAnswer": {"@type": "Answer", "text": "sudo apt install ros-$ROS_DISTRO-rmw-cyclonedds-cpp. In my runs it added 8 packages, about 2 MB to download, and worked in the same shell right away, with no rebuild of the workspace, on Humble, Jazzy and Lyrical."}}, {"@type": "Question", "name": "I installed the RMW and still get the error. Why?", "acceptedAnswer": {"@type": "Answer", "text": "Check the dlopen part. After installing rmw_zenoh_cpp it named libzenohc.so until setup.bash was sourced again. With Cyclone's libddsc.so.0 missing it named that file. Also check the spelling and case. rmw_cyclone_dds_cpp and RMW_CycloneDDS_cpp both failed."}}, {"@type": "Question", "name": "Why does colcon build fail with Could not find ROS middleware implementation?", "acceptedAnswer": {"@type": "Answer", "text": "The variable was set at build time to an RMW that isn't installed. The error lists the valid values after Choose one of the following. Unset the variable or install that RMW. Both made the build pass on all three distros."}}, {"@type": "Question", "name": "Can I catch this error in Python?", "acceptedAnswer": {"@type": "Answer", "text": "No. In my runs it happened during import rclpy, and rcl ended the process with exit code 1 without raising a Python exception. Fix the environment before the process starts."}}]}
+{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "How do I install rmw_cyclonedds_cpp?", "acceptedAnswer": {"@type": "Answer", "text": "sudo apt install ros-$ROS_DISTRO-rmw-cyclonedds-cpp. In the reproduction it added 8 packages, about 2 MB to download, and worked in the same shell right away, with no rebuild of the workspace, on Humble, Jazzy and Lyrical."}}, {"@type": "Question", "name": "I installed the RMW and still get the error. Why?", "acceptedAnswer": {"@type": "Answer", "text": "Check the dlopen part. After installing rmw_zenoh_cpp it named libzenohc.so until setup.bash was sourced again. With Cyclone's libddsc.so.0 missing it named that file. Also check the spelling and case. rmw_cyclone_dds_cpp and RMW_CycloneDDS_cpp both failed."}}, {"@type": "Question", "name": "Why does colcon build fail with Could not find ROS middleware implementation?", "acceptedAnswer": {"@type": "Answer", "text": "The variable was set at build time to an RMW that isn't installed. The error lists the valid values after Choose one of the following. Unset the variable or install that RMW. Both made the build pass on all three distros."}}, {"@type": "Question", "name": "Can I catch this error in Python?", "acceptedAnswer": {"@type": "Answer", "text": "No. In the reproduction it happened during import rclpy, and rcl ended the process with exit code 1 without raising a Python exception. Fix the environment before the process starts."}}]}
 </script>
 
 <p>Measured on 2026-11-03 with <code>ros:humble-ros-base</code> (<code>sha256:d9bcf2e6f72d...</code>, rclpy 3.3.22, rclcpp 16.0.21, ros2cli 0.18.20, rmw 6.1.4, rmw_implementation 2.8.5, rmw_fastrtps_cpp 6.2.10), <code>ros:jazzy-ros-base</code> (<code>sha256:8eed0a4669bb...</code>, rclpy 7.1.12, rclcpp 28.1.22, ros2cli 0.32.13, rmw 7.3.4, rmw_implementation 2.15.6, rmw_fastrtps_cpp 8.4.4) and <code>ros:lyrical-ros-base</code> (<code>sha256:3224ee150cb0...</code>, rclpy 10.0.11, rclcpp 32.0.3, ros2cli 0.40.9, rmw 7.10.2, rmw_implementation 3.1.6, rmw_fastrtps_cpp 9.4.10). Cyclone DDS and Zenoh versions are in the table and Version notes above. Full digests are in <code>digests.txt</code>.</p>
